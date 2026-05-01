@@ -1,11 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import http from 'node:http';
+import https from 'node:https';
+import { URL } from 'node:url';
 import type { ConfigStore } from '../config/store.js';
 import type { SecretsStore } from '../config/secretsStore.js';
 import type { QueueManager } from './queue.js';
 import { resolveRules } from './modelResolver.js';
 import { mutateOptions } from './optionMutator.js';
 import { forwardUpstream } from './upstream.js';
-import { sanitizeResponseHeaders } from './upstream.js';
+import { sanitizeRequestHeaders, sanitizeResponseHeaders } from './upstream.js';
 import { computeTps, MetricsTee, type DoneMetrics } from './streamTee.js';
 import { BodyTooLargeError, readJsonBody } from '../http/bodyRead.js';
 import { uuid } from '../util/ids.js';
@@ -80,6 +83,13 @@ export function createProxyHandler(deps: ProxyHandlerDeps) {
       }
     }
 
+    // Non-mutation endpoints (e.g. GET /api/tags, /api/ps, /api/version):
+    // forward the raw request without buffering/queuing/metric capture.
+    if (!shouldMutateBody(pathname)) {
+      await forwardRaw(req, res, pathname, cfg.proxy.ollamaBaseUrl);
+      return;
+    }
+
     if (req.method !== 'POST') {
       sendJson(res, 405, { error: 'method not allowed' });
       return;
@@ -91,12 +101,9 @@ export function createProxyHandler(deps: ProxyHandlerDeps) {
       const raw = await readJsonBody<unknown>(req, cfg.proxy.maxRequestBodyBytes);
       const obj = (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) ? (raw as Record<string, unknown>) : {};
       const model = extractModel(obj);
-      if (shouldMutateBody(pathname)) {
-        const rules = resolveRules(model, cfg);
-        const currentOptions = (obj['options'] as OllamaOptions | undefined) ?? undefined;
-        const mutated = mutateOptions(currentOptions, rules);
-        obj['options'] = mutated;
-      }
+      const rules = resolveRules(model, cfg);
+      const currentOptions = (obj['options'] as OllamaOptions | undefined) ?? undefined;
+      obj['options'] = mutateOptions(currentOptions, rules);
       parsed = { body: obj, model };
       bodyBuf = Buffer.from(JSON.stringify(obj), 'utf8');
     } catch (err) {
@@ -221,4 +228,52 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+async function forwardRaw(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  baseUrl: string,
+): Promise<void> {
+  const url = new URL(pathname, baseUrl);
+  const isHttps = url.protocol === 'https:';
+  const lib = isHttps ? https : http;
+  const headers = sanitizeRequestHeaders(req.headers);
+  const upstream = lib.request(
+    {
+      protocol: url.protocol,
+      hostname: url.hostname,
+      port: url.port || (isHttps ? 443 : 80),
+      method: req.method ?? 'GET',
+      path: `${url.pathname}${url.search}`,
+      headers,
+    },
+    (upstreamRes) => {
+      const status = upstreamRes.statusCode ?? 502;
+      res.writeHead(status, sanitizeResponseHeaders(upstreamRes.headers));
+      upstreamRes.pipe(res);
+    },
+  );
+  upstream.on('error', (err) => {
+    if (!res.headersSent) {
+      sendJson(res, 502, { error: 'upstream error', detail: err.message });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  });
+  const onAbort = (): void => {
+    upstream.destroy();
+  };
+  req.on('close', onAbort);
+  req.on('aborted', onAbort);
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    upstream.end();
+  } else {
+    req.pipe(upstream);
+  }
+  await new Promise<void>((resolve) => {
+    res.once('close', () => resolve());
+    res.once('finish', () => resolve());
+  });
 }

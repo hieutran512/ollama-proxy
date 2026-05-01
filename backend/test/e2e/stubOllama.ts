@@ -62,6 +62,12 @@ export function startStubOllama(opts: StubOptions = {}): Promise<StubOllama> {
       }
       captures.push({ method: req.method ?? 'GET', url: req.url ?? '/', body: parsed });
 
+      if (req.url === '/api/tags' && req.method === 'GET') {
+        const buf = Buffer.from(JSON.stringify({ models: [{ name: 'stub:latest' }] }), 'utf8');
+        res.writeHead(200, { 'content-type': 'application/json', 'content-length': String(buf.byteLength) });
+        res.end(buf);
+        return;
+      }
       if (req.url === '/api/embed' || req.url === '/api/embeddings') {
         const buf = Buffer.from(JSON.stringify(embedResponse), 'utf8');
         res.writeHead(200, { 'content-type': 'application/json', 'content-length': String(buf.byteLength) });

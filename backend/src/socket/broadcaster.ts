@@ -2,7 +2,6 @@ import type { ConfigStore } from '../config/store.js';
 import type { QueueManager } from '../proxy/queue.js';
 import type { MetricsRecorder } from '../metrics/recorder.js';
 import type { SystemPoller } from '../metrics/system.js';
-import type { OllamaProcessControl, ProcessLogEvent } from '../ollama/processControl.js';
 import type { OllamaClient } from '../ollama/client.js';
 import type { AdminNamespace } from './io.js';
 import type {
@@ -22,12 +21,11 @@ export type BroadcasterDeps = {
   queue: QueueManager;
   recorder: MetricsRecorder;
   systemPoller: SystemPoller;
-  processControl: OllamaProcessControl;
   ollamaClient: OllamaClient;
 };
 
 export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
-  const { admin, configStore, queue, recorder, systemPoller, processControl, ollamaClient } = deps;
+  const { admin, configStore, queue, recorder, systemPoller, ollamaClient } = deps;
 
   const onQueued = (item: QueueItem): void => {
     const e: RequestQueuedEvent = {
@@ -68,10 +66,6 @@ export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
     admin.emit('system:tick', t);
   };
 
-  const onProcessLog = (ev: ProcessLogEvent): void => {
-    admin.emit('ollama:processLog', ev);
-  };
-
   const onConfigChange = (cfg: unknown): void => {
     admin.emit('config:changed', { config: cfg });
   };
@@ -81,7 +75,6 @@ export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
   queue.on('depth', onDepth);
   recorder.on('request', onRequest);
   systemPoller.on('tick', onSystem);
-  processControl.on('log', onProcessLog);
   const unsubscribeConfig = configStore.subscribe(onConfigChange);
 
   // periodic ollama status push
@@ -104,7 +97,6 @@ export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
       queue.off('depth', onDepth);
       recorder.off('request', onRequest);
       systemPoller.off('tick', onSystem);
-      processControl.off('log', onProcessLog);
       unsubscribeConfig();
       clearInterval(statusTimer);
     },

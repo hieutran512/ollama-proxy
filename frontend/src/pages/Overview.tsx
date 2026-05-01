@@ -6,6 +6,8 @@ import { QueueList } from '../components/QueueList';
 import { useAppStore } from '../state/store';
 import type { LoadedModel } from '../types/domain';
 
+const GPU_PALETTE = ['#3fb950', '#d29922', '#a371f7', '#f778ba', '#39d4e6', '#f0883e'];
+
 function formatBytes(n: number | null): string {
   if (n === null) return '—';
   if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
@@ -14,11 +16,21 @@ function formatBytes(n: number | null): string {
   return `${n} B`;
 }
 
+function formatPercent(used: number | null, total: number | null): string {
+  if (used === null || total === null || total === 0) return '—';
+  return `${((used / total) * 100).toFixed(0)}%`;
+}
+
 export function Overview(): JSX.Element {
   const ollama = useAppStore((s) => s.ollamaStatus);
   const sysHistory = useAppStore((s) => s.systemHistory);
   const reqHistory = useAppStore((s) => s.requestHistory);
   const latest = sysHistory[sysHistory.length - 1] ?? null;
+
+  const gpuCount = useMemo(
+    () => sysHistory.reduce((m, t) => Math.max(m, t.gpus.length), 0),
+    [sysHistory],
+  );
 
   const cpuSeries = useMemo<LineLiveSeries[]>(
     () => [
@@ -32,19 +44,54 @@ export function Overview(): JSX.Element {
     [sysHistory],
   );
 
-  const tempSeries = useMemo<LineLiveSeries[]>(() => {
-    const cpu = sysHistory.map((t) => ({ ts: t.ts, value: t.cpuTemp }));
-    const gpuSeries: LineLiveSeries[] = [];
-    const gpuCount = sysHistory.reduce((m, t) => Math.max(m, t.gpus.length), 0);
+  const cpuTempSeries = useMemo<LineLiveSeries[]>(
+    () => [
+      {
+        label: 'CPU °C',
+        color: '#f85149',
+        fill: true,
+        data: sysHistory.map((t) => ({ ts: t.ts, value: t.cpuTemp })),
+      },
+    ],
+    [sysHistory],
+  );
+
+  const gpuUtilSeries = useMemo<LineLiveSeries[]>(() => {
+    const series: LineLiveSeries[] = [];
     for (let i = 0; i < gpuCount; i++) {
-      gpuSeries.push({
+      series.push({
+        label: `GPU ${i}`,
+        color: GPU_PALETTE[i % GPU_PALETTE.length] ?? '#3fb950',
+        data: sysHistory.map((t) => ({ ts: t.ts, value: t.gpus[i]?.util ?? null })),
+      });
+    }
+    return series;
+  }, [sysHistory, gpuCount]);
+
+  const gpuTempSeries = useMemo<LineLiveSeries[]>(() => {
+    const series: LineLiveSeries[] = [];
+    for (let i = 0; i < gpuCount; i++) {
+      series.push({
         label: `GPU ${i} °C`,
-        color: i === 0 ? '#3fb950' : '#d29922',
+        color: GPU_PALETTE[i % GPU_PALETTE.length] ?? '#3fb950',
         data: sysHistory.map((t) => ({ ts: t.ts, value: t.gpus[i]?.temp ?? null })),
       });
     }
-    return [{ label: 'CPU °C', color: '#f85149', data: cpu }, ...gpuSeries];
-  }, [sysHistory]);
+    return series;
+  }, [sysHistory, gpuCount]);
+
+  const vramSeries = useMemo<LineLiveSeries[]>(() => {
+    const series: LineLiveSeries[] = [];
+    for (let i = 0; i < gpuCount; i++) {
+      series.push({
+        label: `GPU ${i} VRAM (MB)`,
+        color: GPU_PALETTE[i % GPU_PALETTE.length] ?? '#3fb950',
+        fill: true,
+        data: sysHistory.map((t) => ({ ts: t.ts, value: t.gpus[i]?.memUsed ?? null })),
+      });
+    }
+    return series;
+  }, [sysHistory, gpuCount]);
 
   const tpsSeries = useMemo<LineLiveSeries[]>(
     () => [
@@ -56,13 +103,6 @@ export function Overview(): JSX.Element {
     ],
     [reqHistory],
   );
-
-  const gpuMemPercent = (() => {
-    if (!latest || latest.gpus.length === 0) return null;
-    const g = latest.gpus[0]!;
-    if (g.memUsed === null || g.memTotal === null || g.memTotal === 0) return null;
-    return (g.memUsed / g.memTotal) * 100;
-  })();
 
   const ramPercent =
     latest && latest.ramUsed !== null && latest.ramTotal !== null && latest.ramTotal > 0
@@ -82,10 +122,6 @@ export function Overview(): JSX.Element {
             </h2>
             <div className="muted mono">version {ollama.version ?? 'unknown'}</div>
           </div>
-          <div className="row">
-            <button onClick={() => void api.reloadOllama()}>Reload</button>
-            <button onClick={() => void api.updateOllama()}>Update</button>
-          </div>
         </div>
       </div>
 
@@ -93,14 +129,21 @@ export function Overview(): JSX.Element {
         <GaugeBar label="CPU" value={latest?.cpu ?? null} max={100} unit="%" warnAt={75} dangerAt={90} />
         <GaugeBar label="CPU temp" value={latest?.cpuTemp ?? null} max={100} unit="°C" warnAt={75} dangerAt={90} />
         <GaugeBar label="RAM" value={ramPercent} max={100} unit="%" warnAt={75} dangerAt={90} />
-        <GaugeBar
-          label="GPU 0 mem"
-          value={gpuMemPercent}
-          max={100}
-          unit="%"
-          warnAt={80}
-          dangerAt={95}
-        />
+        {gpuCount === 0 ? (
+          <GaugeBar label="GPU" value={null} max={100} unit="%" />
+        ) : (
+          (latest?.gpus ?? []).map((g, i) => (
+            <GaugeBar
+              key={`gpu-util-${i}`}
+              label={`GPU ${i}`}
+              value={g.util}
+              max={100}
+              unit="%"
+              warnAt={75}
+              dangerAt={95}
+            />
+          ))
+        )}
       </div>
 
       <div className="grid grid-2" style={{ marginTop: 16 }}>
@@ -109,9 +152,37 @@ export function Overview(): JSX.Element {
           <LineLive series={cpuSeries} yMin={0} yMax={100} yLabel="%" />
         </div>
         <div className="panel">
-          <h2>Temperatures</h2>
-          <LineLive series={tempSeries} yMin={0} yLabel="°C" />
+          <h2>CPU temperature</h2>
+          <LineLive series={cpuTempSeries} yMin={0} yLabel="°C" />
         </div>
+      </div>
+
+      <div className="grid grid-2">
+        <div className="panel">
+          <h2>GPU utilization</h2>
+          {gpuCount === 0 ? (
+            <div className="muted">No GPU detected (nvidia-smi missing or returned no devices).</div>
+          ) : (
+            <LineLive series={gpuUtilSeries} yMin={0} yMax={100} yLabel="%" />
+          )}
+        </div>
+        <div className="panel">
+          <h2>GPU temperature</h2>
+          {gpuCount === 0 ? (
+            <div className="muted">No GPU detected.</div>
+          ) : (
+            <LineLive series={gpuTempSeries} yMin={0} yLabel="°C" />
+          )}
+        </div>
+      </div>
+
+      <div className="panel">
+        <h2>VRAM</h2>
+        {gpuCount === 0 ? (
+          <div className="muted">No GPU detected.</div>
+        ) : (
+          <LineLive series={vramSeries} yMin={0} yLabel="MB" />
+        )}
       </div>
 
       <div className="panel">
@@ -172,24 +243,55 @@ function LoadedModelsPanel(): JSX.Element {
           <thead>
             <tr>
               <th>Name</th>
-              <th>VRAM</th>
               <th>Size</th>
+              <th>Context</th>
+              <th>VRAM (GPU)</th>
+              <th>System RAM (CPU)</th>
+              <th>GPU offload</th>
               <th>Expires</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            {items.map((m) => (
-              <tr key={m.name}>
-                <td className="mono">{m.name}</td>
-                <td>{formatBytes(m.size_vram)}</td>
-                <td>{formatBytes(m.size)}</td>
-                <td className="muted mono">{new Date(m.expires_at).toLocaleTimeString()}</td>
-                <td>
-                  <button onClick={() => void unload(m.name)}>Unload</button>
-                </td>
-              </tr>
-            ))}
+            {items.map((m) => {
+              const cpuResident = Math.max(0, m.size - m.size_vram);
+              const gpuPct = m.size > 0 ? (m.size_vram / m.size) * 100 : 0;
+              return (
+                <tr key={m.name}>
+                  <td>
+                    <div className="mono">{m.name}</div>
+                    {m.details?.parameter_size !== undefined && (
+                      <div className="muted" style={{ fontSize: 11 }}>
+                        {m.details.parameter_size}
+                        {m.details.quantization_level !== undefined && ` · ${m.details.quantization_level}`}
+                      </div>
+                    )}
+                  </td>
+                  <td>{formatBytes(m.size)}</td>
+                  <td className="mono">{m.context_length !== undefined ? m.context_length.toLocaleString() : '—'}</td>
+                  <td>
+                    <div>{formatBytes(m.size_vram)}</div>
+                    <div className="muted" style={{ fontSize: 11 }}>{formatPercent(m.size_vram, m.size)}</div>
+                  </td>
+                  <td>
+                    <div>{formatBytes(cpuResident)}</div>
+                    <div className="muted" style={{ fontSize: 11 }}>{formatPercent(cpuResident, m.size)}</div>
+                  </td>
+                  <td style={{ minWidth: 120 }}>
+                    <div className="bar">
+                      <div className="bar-fill" style={{ width: `${gpuPct}%` }} />
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {gpuPct >= 99.5 ? 'fully on GPU' : gpuPct < 0.5 ? 'fully on CPU' : `${gpuPct.toFixed(0)}% GPU`}
+                    </div>
+                  </td>
+                  <td className="muted mono">{new Date(m.expires_at).toLocaleTimeString()}</td>
+                  <td>
+                    <button onClick={() => void unload(m.name)}>Unload</button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}

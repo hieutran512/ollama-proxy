@@ -69,6 +69,12 @@ export type LoadedModel = {
   digest: string;
   expires_at: string;
   size_vram: number;
+  context_length?: number;
+  details?: {
+    parameter_size?: string;
+    quantization_level?: string;
+    family?: string;
+  };
 };
 
 export type ModelsResponse = {
@@ -90,6 +96,30 @@ export type RequestRecord = {
 };
 
 export type OllamaStatus = { up: boolean; version: string | null };
+
+export type KnownOllamaEndpoint = {
+  path: string;
+  method: string;
+  description: string;
+  group: 'inference' | 'models' | 'system';
+};
+
+/** Ollama REST surface — used by the checkbox list in the Proxy page. */
+export const KNOWN_OLLAMA_ENDPOINTS: KnownOllamaEndpoint[] = [
+  { path: '/api/generate', method: 'POST', description: 'Generate completion (streaming)', group: 'inference' },
+  { path: '/api/chat', method: 'POST', description: 'Chat completion (streaming)', group: 'inference' },
+  { path: '/api/embed', method: 'POST', description: 'Generate embeddings', group: 'inference' },
+  { path: '/api/embeddings', method: 'POST', description: 'Generate embeddings (legacy)', group: 'inference' },
+  { path: '/api/tags', method: 'GET', description: 'List local models', group: 'models' },
+  { path: '/api/show', method: 'POST', description: 'Show model details', group: 'models' },
+  { path: '/api/pull', method: 'POST', description: 'Pull a model from the library', group: 'models' },
+  { path: '/api/push', method: 'POST', description: 'Push a model to the library', group: 'models' },
+  { path: '/api/create', method: 'POST', description: 'Create a model', group: 'models' },
+  { path: '/api/copy', method: 'POST', description: 'Copy a model', group: 'models' },
+  { path: '/api/delete', method: 'DELETE', description: 'Delete a model', group: 'models' },
+  { path: '/api/ps', method: 'GET', description: 'List loaded models', group: 'system' },
+  { path: '/api/version', method: 'GET', description: 'Ollama version', group: 'system' },
+];
 
 export const OPTION_KEYS = [
   'seed',

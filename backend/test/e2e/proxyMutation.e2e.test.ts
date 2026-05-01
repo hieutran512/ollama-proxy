@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createServer, request as httpRequest, type Server } from 'node:http';
+import { createServer, request as httpRequest, request as httpGet, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -157,6 +157,31 @@ describe('proxy option mutation (e2e)', () => {
     expect(rec.evalCount).toBe(50);
     expect(rec.evalDuration).toBe(1_000_000_000);
     expect(rec.tps).toBeCloseTo(50, 5);
+  });
+
+  it('forwards GET /api/tags through the proxy without 405', async () => {
+    const h = await startHarness();
+    await h.configStore.update({
+      proxy: { proxiedEndpoints: ['/api/generate', '/api/chat', '/api/embed', '/api/tags'] },
+    });
+    const result = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const req = httpGet(
+        { host: '127.0.0.1', port: h.port, path: '/api/tags', method: 'GET' },
+        (res) => {
+          let text = '';
+          res.setEncoding('utf8');
+          res.on('data', (c: string) => {
+            text += c;
+          });
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, text }));
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(result.status).toBe(200);
+    const json = JSON.parse(result.text) as { models: Array<{ name: string }> };
+    expect(json.models[0]?.name).toBe('stub:latest');
   });
 
   it('proxies /api/embed without streaming and records timing only', async () => {

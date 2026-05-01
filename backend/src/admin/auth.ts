@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parse as parseCookie, serialize as serializeCookie } from 'cookie';
 import cookieSignature from 'cookie-signature';
 import type { SecretsStore } from '../config/secretsStore.js';
+import type { MetricsDb } from '../metrics/sqlite.js';
 import { uuid } from '../util/ids.js';
 
 const COOKIE_NAME = 'op_session';
@@ -14,28 +15,35 @@ export type Session = {
   createdAt: number;
 };
 
+/**
+ * Session registry backed by sqlite. Sessions survive process restarts so the
+ * admin browser does not have to re-authenticate after a stop/start cycle.
+ */
 export class SessionRegistry {
-  private readonly sessions = new Map<string, Session>();
+  constructor(private readonly db: MetricsDb) {}
 
   create(userId: string, username: string): Session {
-    const sid = uuid();
-    const session: Session = { sid, userId, username, createdAt: Date.now() };
-    this.sessions.set(sid, session);
+    const session: Session = { sid: uuid(), userId, username, createdAt: Date.now() };
+    this.db.createSession(session.sid, userId, username, session.createdAt);
     return session;
   }
 
   get(sid: string): Session | null {
-    const s = this.sessions.get(sid);
-    if (!s) return null;
-    if (Date.now() - s.createdAt > SESSION_TTL_MS) {
-      this.sessions.delete(sid);
+    const row = this.db.getSession(sid);
+    if (!row) return null;
+    if (Date.now() - row.createdAt > SESSION_TTL_MS) {
+      this.db.destroySession(sid);
       return null;
     }
-    return s;
+    return row;
   }
 
   destroy(sid: string): void {
-    this.sessions.delete(sid);
+    this.db.destroySession(sid);
+  }
+
+  destroyForUser(userId: string): void {
+    this.db.destroyUserSessions(userId);
   }
 }
 

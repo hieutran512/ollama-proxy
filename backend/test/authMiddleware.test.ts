@@ -11,8 +11,10 @@ import {
   setSessionCookie,
   SessionRegistry,
 } from '../src/admin/auth.js';
+import { MetricsDb } from '../src/metrics/sqlite.js';
 
 const tmpDirs: string[] = [];
+const dbs: MetricsDb[] = [];
 
 function makeStore(): SecretsStore {
   const dir = mkdtempSync(join(tmpdir(), 'op-sec-'));
@@ -20,7 +22,18 @@ function makeStore(): SecretsStore {
   return new SecretsStore(join(dir, 'secrets.json'));
 }
 
+function makeRegistry(): SessionRegistry {
+  const dir = mkdtempSync(join(tmpdir(), 'op-sess-'));
+  tmpDirs.push(dir);
+  const db = new MetricsDb(join(dir, 'metrics.sqlite'));
+  dbs.push(db);
+  return new SessionRegistry(db);
+}
+
 afterEach(() => {
+  while (dbs.length > 0) {
+    dbs.pop()!.close();
+  }
   while (tmpDirs.length > 0) {
     const d = tmpDirs.pop()!;
     rmSync(d, { recursive: true, force: true });
@@ -40,14 +53,14 @@ describe('readSession', () => {
   it('returns null when no cookie', async () => {
     const secrets = makeStore();
     await secrets.ensureCookieSecret();
-    const reg = new SessionRegistry();
+    const reg = makeRegistry();
     expect(readSession(makeReq(), reg, secrets)).toBeNull();
   });
 
   it('returns null on tampered cookie', async () => {
     const secrets = makeStore();
     await secrets.ensureCookieSecret();
-    const reg = new SessionRegistry();
+    const reg = makeRegistry();
     const session = reg.create('u1', 'admin');
     const signed = cookieSignature.sign(session.sid, secrets.getCookieSecret());
     const tampered = signed.slice(0, -3) + 'xxx';
@@ -57,7 +70,7 @@ describe('readSession', () => {
   it('returns session on valid cookie', async () => {
     const secrets = makeStore();
     await secrets.ensureCookieSecret();
-    const reg = new SessionRegistry();
+    const reg = makeRegistry();
     const session = reg.create('u1', 'admin');
     const signed = cookieSignature.sign(session.sid, secrets.getCookieSecret());
     const result = readSession(makeReq(`op_session=${encodeURIComponent(signed)}`), reg, secrets);
@@ -69,7 +82,7 @@ describe('setSessionCookie + readSession round-trip', () => {
   it('round-trips a freshly created session', async () => {
     const secrets = makeStore();
     await secrets.ensureCookieSecret();
-    const reg = new SessionRegistry();
+    const reg = makeRegistry();
     const session = reg.create('uX', 'someuser');
     const res = new OutgoingMessage();
     setSessionCookie(res, session, secrets, false);
@@ -78,6 +91,29 @@ describe('setSessionCookie + readSession round-trip', () => {
     const parsed = String(setCookie).split(';')[0]!;
     const result = readSession(makeReq(parsed), reg, secrets);
     expect(result?.userId).toBe('uX');
+  });
+});
+
+describe('SessionRegistry persistence', () => {
+  it('survives a registry restart on the same db file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'op-sess-restart-'));
+    tmpDirs.push(dir);
+    const dbFile = join(dir, 'metrics.sqlite');
+
+    const db1 = new MetricsDb(dbFile);
+    dbs.push(db1);
+    const reg1 = new SessionRegistry(db1);
+    const session = reg1.create('u-persist', 'persist-user');
+    expect(reg1.get(session.sid)).not.toBeNull();
+    db1.close();
+    dbs.pop();
+
+    const db2 = new MetricsDb(dbFile);
+    dbs.push(db2);
+    const reg2 = new SessionRegistry(db2);
+    const found = reg2.get(session.sid);
+    expect(found?.userId).toBe('u-persist');
+    expect(found?.username).toBe('persist-user');
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { getAdminSocket } from '../api/socket';
+import { disconnectAdminSocket, getAdminSocket } from '../api/socket';
 import { useAppStore } from './store';
 
 export function useAdminSocketBindings(enabled: boolean): void {
@@ -15,9 +15,17 @@ export function useAdminSocketBindings(enabled: boolean): void {
     const onStatus = store.setOllamaStatus;
     const onPull = store.applyPullProgress;
     const onConfig = (e: { config: unknown }): void => {
-      // server pushed full config snapshot; cast safely
       if (typeof e.config === 'object' && e.config !== null) {
         useAppStore.getState().setConfig(e.config as never);
+      }
+    };
+
+    // If the server can't authenticate the socket (e.g. session was wiped or
+    // the cookie is invalid), bounce the user back to the login screen.
+    const onConnectError = (err: Error): void => {
+      if (err.message === 'unauthorized') {
+        disconnectAdminSocket();
+        useAppStore.getState().setAuth('unauthenticated', null);
       }
     };
 
@@ -28,6 +36,7 @@ export function useAdminSocketBindings(enabled: boolean): void {
     socket.on('ollama:status', onStatus);
     socket.on('ollama:pullProgress', onPull);
     socket.on('config:changed', onConfig);
+    socket.on('connect_error', onConnectError);
 
     return (): void => {
       socket.off('system:tick', onSystem);
@@ -37,6 +46,7 @@ export function useAdminSocketBindings(enabled: boolean): void {
       socket.off('ollama:status', onStatus);
       socket.off('ollama:pullProgress', onPull);
       socket.off('config:changed', onConfig);
+      socket.off('connect_error', onConnectError);
     };
   }, [enabled]);
 }

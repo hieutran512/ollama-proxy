@@ -139,12 +139,6 @@ export const api = {
   getOllamaStatus(): Promise<OllamaStatus> {
     return request('/admin/api/ollama/status');
   },
-  reloadOllama(): Promise<void> {
-    return request('/admin/api/ollama/reload', { method: 'POST' });
-  },
-  updateOllama(): Promise<void> {
-    return request('/admin/api/ollama/update', { method: 'POST' });
-  },
 
   // metrics
   getTimeline(sinceMs: number): Promise<RequestRecord[]> {

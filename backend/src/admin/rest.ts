@@ -2,7 +2,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ConfigStore } from '../config/store.js';
 import type { SecretsStore } from '../config/secretsStore.js';
 import type { OllamaClient } from '../ollama/client.js';
-import type { OllamaProcessControl } from '../ollama/processControl.js';
 import type { MetricsDb } from '../metrics/sqlite.js';
 import type { QueueManager } from '../proxy/queue.js';
 import type { AdminNamespace } from '../socket/io.js';
@@ -26,7 +25,6 @@ export type AdminRestDeps = {
   secretsStore: SecretsStore;
   sessionRegistry: SessionRegistry;
   ollamaClient: OllamaClient;
-  processControl: OllamaProcessControl;
   metricsDb: MetricsDb;
   queue: QueueManager;
   admin: AdminNamespace;
@@ -308,18 +306,6 @@ async function dispatch(
   if (url === '/ollama/status' && m === 'GET') {
     const s = await deps.ollamaClient.getStatus();
     sendJson(res, 200, s);
-    return;
-  }
-  if (url === '/ollama/reload' && m === 'POST') {
-    res.statusCode = 202;
-    res.end();
-    void deps.processControl.reload().catch((err: unknown) => log.error('reload error', err));
-    return;
-  }
-  if (url === '/ollama/update' && m === 'POST') {
-    res.statusCode = 202;
-    res.end();
-    void deps.processControl.update().catch((err: unknown) => log.error('update error', err));
     return;
   }
 

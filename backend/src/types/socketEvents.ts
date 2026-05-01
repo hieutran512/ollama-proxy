@@ -55,11 +55,6 @@ export type OllamaPullProgressEvent = {
   error?: string;
 };
 
-export type OllamaProcessLogEvent = {
-  stream: 'stdout' | 'stderr';
-  line: string;
-};
-
 export type ConfigChangedEvent = {
   config: unknown;
 };
@@ -72,7 +67,6 @@ export type ServerToClientEvents = {
   'queue:depth': (e: QueueDepthEvent) => void;
   'ollama:status': (e: OllamaStatusEvent) => void;
   'ollama:pullProgress': (e: OllamaPullProgressEvent) => void;
-  'ollama:processLog': (e: OllamaProcessLogEvent) => void;
   'config:changed': (e: ConfigChangedEvent) => void;
 };
 

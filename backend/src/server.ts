@@ -9,7 +9,6 @@ import { MetricsDb } from './metrics/sqlite.js';
 import { MetricsRecorder } from './metrics/recorder.js';
 import { SystemPoller } from './metrics/system.js';
 import { OllamaClient } from './ollama/client.js';
-import { OllamaProcessControl } from './ollama/processControl.js';
 import { SessionRegistry } from './admin/auth.js';
 import { createAdminRouter } from './admin/rest.js';
 import { attachSocketServer } from './socket/io.js';
@@ -41,10 +40,9 @@ async function main(): Promise<void> {
   systemPoller.start();
 
   const ollamaClient = new OllamaClient(configStore);
-  const processControl = new OllamaProcessControl();
 
   const queue = new QueueManager(configStore.get().proxy.parallel);
-  const sessionRegistry = new SessionRegistry();
+  const sessionRegistry = new SessionRegistry(metricsDb);
 
   const proxyHandler = createProxyHandler({
     configStore,
@@ -117,7 +115,6 @@ async function main(): Promise<void> {
       secretsStore,
       sessionRegistry,
       ollamaClient,
-      processControl,
       metricsDb,
       queue,
       admin,
@@ -130,7 +127,6 @@ async function main(): Promise<void> {
       queue,
       recorder,
       systemPoller,
-      processControl,
       ollamaClient,
     });
 

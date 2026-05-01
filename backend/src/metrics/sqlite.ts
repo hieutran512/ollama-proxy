@@ -22,6 +22,11 @@ export class MetricsDb {
   private readonly selectSystemSince: ReturnType<DB['prepare']>;
   private readonly pruneRequests: ReturnType<DB['prepare']>;
   private readonly pruneSystem: ReturnType<DB['prepare']>;
+  private readonly insertSession: ReturnType<DB['prepare']>;
+  private readonly selectSession: ReturnType<DB['prepare']>;
+  private readonly deleteSession: ReturnType<DB['prepare']>;
+  private readonly deleteUserSessions: ReturnType<DB['prepare']>;
+  private readonly pruneSessions: ReturnType<DB['prepare']>;
   private prunerTimer: NodeJS.Timeout | null = null;
 
   constructor(file: string) {
@@ -51,6 +56,13 @@ export class MetricsDb {
         ram_total REAL,
         gpus_json TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS sessions (
+        sid TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        username TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     `);
     this.insertRequest = this.db.prepare(`
       INSERT OR REPLACE INTO requests
@@ -69,6 +81,35 @@ export class MetricsDb {
     );
     this.pruneRequests = this.db.prepare(`DELETE FROM requests WHERE ts < ?`);
     this.pruneSystem = this.db.prepare(`DELETE FROM system WHERE ts < ?`);
+    this.insertSession = this.db.prepare(
+      `INSERT INTO sessions (sid, user_id, username, created_at)
+       VALUES (@sid, @userId, @username, @createdAt)`,
+    );
+    this.selectSession = this.db.prepare(`SELECT * FROM sessions WHERE sid = @sid`);
+    this.deleteSession = this.db.prepare(`DELETE FROM sessions WHERE sid = @sid`);
+    this.deleteUserSessions = this.db.prepare(`DELETE FROM sessions WHERE user_id = @userId`);
+    this.pruneSessions = this.db.prepare(`DELETE FROM sessions WHERE created_at < @cutoff`);
+  }
+
+  // ---- sessions ----
+  createSession(sid: string, userId: string, username: string, createdAt: number): void {
+    this.insertSession.run({ sid, userId, username, createdAt });
+  }
+  getSession(sid: string): { sid: string; userId: string; username: string; createdAt: number } | null {
+    const row = this.selectSession.get({ sid }) as
+      | { sid: string; user_id: string; username: string; created_at: number }
+      | undefined;
+    if (!row) return null;
+    return { sid: row.sid, userId: row.user_id, username: row.username, createdAt: row.created_at };
+  }
+  destroySession(sid: string): void {
+    this.deleteSession.run({ sid });
+  }
+  destroyUserSessions(userId: string): void {
+    this.deleteUserSessions.run({ userId });
+  }
+  pruneExpiredSessions(olderThan: number): void {
+    this.pruneSessions.run({ cutoff: olderThan });
   }
 
   recordRequest(r: RequestRecord): void {
@@ -142,9 +183,11 @@ export class MetricsDb {
     this.stopPruner();
     const run = (): void => {
       const cutoff = Date.now() - retentionHours * 3600 * 1000;
+      const sessionCutoff = Date.now() - 7 * 24 * 3600 * 1000;
       try {
         this.pruneRequests.run(cutoff);
         this.pruneSystem.run(cutoff);
+        this.pruneSessions.run({ cutoff: sessionCutoff });
       } catch (err) {
         log.error('prune failed', err);
       }

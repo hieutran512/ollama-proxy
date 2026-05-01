@@ -112,6 +112,7 @@ export type PsResponse = {
     details?: TagsResponse['models'][number]['details'];
     expires_at: string;
     size_vram: number;
+    context_length?: number;
   }>;
 };
 

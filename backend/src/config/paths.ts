@@ -1,10 +1,14 @@
 import { existsSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const cwd = process.cwd();
 const dataRoot = process.env['OLLAMA_PROXY_DATA_DIR']
   ? resolve(process.env['OLLAMA_PROXY_DATA_DIR'])
-  : resolve(cwd, 'data');
+  : join(homedir(), '.ollama-proxy');
+
+const here = dirname(fileURLToPath(import.meta.url));
+const publicDir = resolve(here, '..', 'public');
 
 export const paths = {
   dataDir: dataRoot,
@@ -12,7 +16,7 @@ export const paths = {
   secretsFile: join(dataRoot, 'secrets.json'),
   metricsDb: join(dataRoot, 'metrics.sqlite'),
   certsDir: join(dataRoot, 'certs'),
-  publicDir: resolve(cwd, 'dist', 'public'),
+  publicDir,
 } as const;
 
 export function ensureDataDir(): void {

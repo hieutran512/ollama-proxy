@@ -43,7 +43,12 @@ export type OllamaSlice = {
   applyPullProgress: (e: OllamaPullProgressEvent) => void;
 };
 
-export type AppState = AuthSlice & ConfigSlice & MetricsSlice & QueueSlice & OllamaSlice;
+export type ConnectionSlice = {
+  socketConnected: boolean;
+  setSocketConnected: (v: boolean) => void;
+};
+
+export type AppState = AuthSlice & ConfigSlice & MetricsSlice & QueueSlice & OllamaSlice & ConnectionSlice;
 
 export const useAppStore = create<AppState>((set) => ({
   // auth
@@ -96,4 +101,25 @@ export const useAppStore = create<AppState>((set) => ({
       }
       return { pullsByName: next };
     }),
+
+  // connection
+  socketConnected: false,
+  setSocketConnected: (v) => set({ socketConnected: v }),
 }));
+
+/** Replace the system history wholesale (used to hydrate from REST on mount). */
+export function hydrateSystemHistory(history: SystemTick[]): void {
+  useAppStore.setState({ systemHistory: history.slice(-240) });
+}
+
+/** Replace the request history wholesale (REST hydration). */
+export function hydrateRequestHistory(history: Array<{
+  id: string;
+  finishedAt: number;
+  evalCount: number | null;
+  evalDuration: number | null;
+  tps: number | null;
+  status: number;
+}>): void {
+  useAppStore.setState({ requestHistory: history.slice(-200) });
+}

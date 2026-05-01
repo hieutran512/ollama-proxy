@@ -14,6 +14,7 @@ const navItems: Array<{ to: string; label: string }> = [
 export function Layout(): JSX.Element {
   const user = useAppStore((s) => s.user);
   const setAuth = useAppStore((s) => s.setAuth);
+  const socketConnected = useAppStore((s) => s.socketConnected);
   const navigate = useNavigate();
 
   async function logout(): Promise<void> {
@@ -44,6 +45,26 @@ export function Layout(): JSX.Element {
             <strong className="mono" style={{ color: 'var(--text)' }}>
               {user?.username ?? '—'}
             </strong>
+          </div>
+          <div style={{ marginBottom: 12 }}>
+            <span
+              className={`tag ${socketConnected ? 'ok' : 'danger'}`}
+              title={socketConnected ? 'Live socket connection to backend' : 'No socket connection'}
+              data-testid="socket-status"
+            >
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  marginRight: 6,
+                  background: socketConnected ? 'var(--ok)' : 'var(--danger)',
+                  verticalAlign: 'middle',
+                }}
+              />
+              {socketConnected ? 'live' : 'offline'}
+            </span>
           </div>
           <button onClick={() => void logout()} style={{ width: '100%' }}>
             Sign out

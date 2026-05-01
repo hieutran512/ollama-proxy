@@ -146,4 +146,16 @@ export const api = {
     u.searchParams.set('since', String(sinceMs));
     return request(`${u.pathname}${u.search}`);
   },
+  getSystemHistory(sinceMs: number): Promise<Array<{
+    ts: number;
+    cpu: number | null;
+    cpuTemp: number | null;
+    ramUsed: number | null;
+    ramTotal: number | null;
+    gpus: Array<{ index: number; util: number | null; memUsed: number | null; memTotal: number | null; temp: number | null }>;
+  }>> {
+    const u = new URL('/admin/api/metrics/system', window.location.origin);
+    u.searchParams.set('since', String(sinceMs));
+    return request(`${u.pathname}${u.search}`);
+  },
 };

@@ -3,7 +3,7 @@ import { api } from '../api/rest';
 import { GaugeBar } from '../components/Chart/GaugeBar';
 import { LineLive, type LineLiveSeries } from '../components/Chart/LineLive';
 import { QueueList } from '../components/QueueList';
-import { useAppStore } from '../state/store';
+import { hydrateRequestHistory, hydrateSystemHistory, useAppStore } from '../state/store';
 import type { LoadedModel } from '../types/domain';
 
 const GPU_PALETTE = ['#3fb950', '#d29922', '#a371f7', '#f778ba', '#39d4e6', '#f0883e'];
@@ -26,6 +26,40 @@ export function Overview(): JSX.Element {
   const sysHistory = useAppStore((s) => s.systemHistory);
   const reqHistory = useAppStore((s) => s.requestHistory);
   const latest = sysHistory[sysHistory.length - 1] ?? null;
+
+  // Hydrate from REST on mount so charts populate immediately, even if the
+  // socket has not yet pushed its first tick.
+  useEffect(() => {
+    let cancelled = false;
+    void (async (): Promise<void> => {
+      try {
+        const since = Date.now() - 30 * 60 * 1000; // last 30 minutes
+        const [sysHist, reqHist, status] = await Promise.all([
+          api.getSystemHistory(since),
+          api.getTimeline(since),
+          api.getOllamaStatus().catch(() => ({ up: false, version: null })),
+        ]);
+        if (cancelled) return;
+        hydrateSystemHistory(sysHist);
+        hydrateRequestHistory(
+          reqHist.map((r) => ({
+            id: r.id,
+            finishedAt: r.finishedAt,
+            evalCount: r.evalCount,
+            evalDuration: r.evalDuration,
+            tps: r.tps,
+            status: r.status,
+          })),
+        );
+        useAppStore.getState().setOllamaStatus(status);
+      } catch {
+        // hydration is best-effort; live ticks will catch up
+      }
+    })();
+    return (): void => {
+      cancelled = true;
+    };
+  }, []);
 
   const gpuCount = useMemo(
     () => sysHistory.reduce((m, t) => Math.max(m, t.gpus.length), 0),
@@ -56,6 +90,14 @@ export function Overview(): JSX.Element {
     [sysHistory],
   );
 
+  // Detect whether the host is actually exposing a CPU temperature reading
+  // anywhere in our recent history. Windows without LibreHardwareMonitor (or
+  // similar) leaves this null, in which case we surface a hint to the user.
+  const cpuTempAvailable = useMemo(
+    () => sysHistory.some((t) => t.cpuTemp !== null),
+    [sysHistory],
+  );
+
   const gpuUtilSeries = useMemo<LineLiveSeries[]>(() => {
     const series: LineLiveSeries[] = [];
     for (let i = 0; i < gpuCount; i++) {
@@ -80,18 +122,33 @@ export function Overview(): JSX.Element {
     return series;
   }, [sysHistory, gpuCount]);
 
+  // VRAM in GB. nvidia-smi's memory.used / memory.total are in MB.
   const vramSeries = useMemo<LineLiveSeries[]>(() => {
     const series: LineLiveSeries[] = [];
     for (let i = 0; i < gpuCount; i++) {
       series.push({
-        label: `GPU ${i} VRAM (MB)`,
+        label: `GPU ${i} VRAM (GB)`,
         color: GPU_PALETTE[i % GPU_PALETTE.length] ?? '#3fb950',
         fill: true,
-        data: sysHistory.map((t) => ({ ts: t.ts, value: t.gpus[i]?.memUsed ?? null })),
+        data: sysHistory.map((t) => {
+          const used = t.gpus[i]?.memUsed;
+          return { ts: t.ts, value: used === null || used === undefined ? null : used / 1024 };
+        }),
       });
     }
     return series;
   }, [sysHistory, gpuCount]);
+
+  // Total VRAM (GB) per GPU — read the largest reported memTotal for stability.
+  const vramTotalGB = useMemo(() => {
+    let max = 0;
+    for (const t of sysHistory) {
+      for (const g of t.gpus) {
+        if (g.memTotal !== null && g.memTotal > max) max = g.memTotal;
+      }
+    }
+    return max > 0 ? max / 1024 : 0;
+  }, [sysHistory]);
 
   const tpsSeries = useMemo<LineLiveSeries[]>(
     () => [
@@ -127,7 +184,15 @@ export function Overview(): JSX.Element {
 
       <div className="grid grid-4">
         <GaugeBar label="CPU" value={latest?.cpu ?? null} max={100} unit="%" warnAt={75} dangerAt={90} />
-        <GaugeBar label="CPU temp" value={latest?.cpuTemp ?? null} max={100} unit="°C" warnAt={75} dangerAt={90} />
+        <GaugeBar
+          label="CPU temp"
+          value={latest?.cpuTemp ?? null}
+          max={100}
+          unit="°C"
+          warnAt={75}
+          dangerAt={90}
+          {...(cpuTempAvailable ? {} : { missingHint: 'no sensor driver' })}
+        />
         <GaugeBar label="RAM" value={ramPercent} max={100} unit="%" warnAt={75} dangerAt={90} />
         {gpuCount === 0 ? (
           <GaugeBar label="GPU" value={null} max={100} unit="%" />
@@ -153,7 +218,22 @@ export function Overview(): JSX.Element {
         </div>
         <div className="panel">
           <h2>CPU temperature</h2>
-          <LineLive series={cpuTempSeries} yMin={0} yLabel="°C" />
+          {cpuTempAvailable ? (
+            <LineLive series={cpuTempSeries} yMin={0} yMax={100} yLabel="°C" />
+          ) : (
+            <div className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
+              CPU temperature not available on this host. Windows does not expose CPU sensors
+              without a driver-level helper. Install{' '}
+              <a
+                href="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor"
+                target="_blank"
+                rel="noreferrer"
+              >
+                LibreHardwareMonitor
+              </a>{' '}
+              and enable its WMI provider to surface a reading here.
+            </div>
+          )}
         </div>
       </div>
 
@@ -171,17 +251,22 @@ export function Overview(): JSX.Element {
           {gpuCount === 0 ? (
             <div className="muted">No GPU detected.</div>
           ) : (
-            <LineLive series={gpuTempSeries} yMin={0} yLabel="°C" />
+            <LineLive series={gpuTempSeries} yMin={0} yMax={100} yLabel="°C" />
           )}
         </div>
       </div>
 
       <div className="panel">
-        <h2>VRAM</h2>
+        <h2>VRAM {vramTotalGB > 0 && <span className="muted" style={{ fontSize: 12 }}>(0–{vramTotalGB.toFixed(1)} GB)</span>}</h2>
         {gpuCount === 0 ? (
           <div className="muted">No GPU detected.</div>
         ) : (
-          <LineLive series={vramSeries} yMin={0} yLabel="MB" />
+          <LineLive
+            series={vramSeries}
+            yMin={0}
+            {...(vramTotalGB > 0 ? { yMax: vramTotalGB } : {})}
+            yLabel="GB"
+          />
         )}
       </div>
 

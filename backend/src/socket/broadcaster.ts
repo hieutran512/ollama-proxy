@@ -6,6 +6,8 @@ import type { OllamaClient } from '../ollama/client.js';
 import type { AdminNamespace } from './io.js';
 import type {
   OllamaPullProgressEvent,
+  OllamaStatusEvent,
+  QueueDepthEvent,
   RequestDoneEvent,
   RequestQueuedEvent,
   RequestStartedEvent,
@@ -14,6 +16,9 @@ import type {
 import type { RequestRecord } from '../proxy/handler.js';
 import type { QueueItem } from '../proxy/queue.js';
 import { computeTps } from '../proxy/streamTee.js';
+import { createLogger } from '../util/logger.js';
+
+const log = createLogger('broadcaster');
 
 export type BroadcasterDeps = {
   admin: AdminNamespace;
@@ -26,6 +31,18 @@ export type BroadcasterDeps = {
 
 export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
   const { admin, configStore, queue, recorder, systemPoller, ollamaClient } = deps;
+
+  // Cached latest values so brand-new (or reconnecting) clients receive a
+  // snapshot immediately on connect, instead of waiting up to ~2s for the
+  // next system tick or ~5s for the next ollama status push.
+  let latestSystemTick: SystemTick | null = null;
+  let latestOllamaStatus: OllamaStatusEvent = { up: false, version: null };
+
+  const mapDepth = (d: ReturnType<QueueManager['getDepth']>): QueueDepthEvent => ({
+    pending: d.pending,
+    active: d.active,
+    items: d.items.map((i) => ({ id: i.id, model: i.model, endpoint: i.endpoint, queuedAt: i.queuedAt })),
+  });
 
   const onQueued = (item: QueueItem): void => {
     const e: RequestQueuedEvent = {
@@ -43,11 +60,7 @@ export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
   };
 
   const onDepth = (d: { pending: number; active: number; items: QueueItem[] }): void => {
-    admin.emit('queue:depth', {
-      pending: d.pending,
-      active: d.active,
-      items: d.items.map((i) => ({ id: i.id, model: i.model, endpoint: i.endpoint, queuedAt: i.queuedAt })),
-    });
+    admin.emit('queue:depth', mapDepth(d));
   };
 
   const onRequest = (r: RequestRecord): void => {
@@ -63,6 +76,7 @@ export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
   };
 
   const onSystem = (t: SystemTick): void => {
+    latestSystemTick = t;
     admin.emit('system:tick', t);
   };
 
@@ -77,18 +91,31 @@ export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
   systemPoller.on('tick', onSystem);
   const unsubscribeConfig = configStore.subscribe(onConfigChange);
 
-  // periodic ollama status push
-  const statusTimer = setInterval(() => {
-    void (async (): Promise<void> => {
-      try {
-        const s = await ollamaClient.getStatus();
-        admin.emit('ollama:status', s);
-      } catch {
-        // ignore
-      }
-    })();
-  }, 5000);
+  // periodic ollama status push (also seeds latestOllamaStatus)
+  const refreshStatus = async (): Promise<void> => {
+    try {
+      const s = await ollamaClient.getStatus();
+      latestOllamaStatus = s;
+      admin.emit('ollama:status', s);
+    } catch {
+      // ignore
+    }
+  };
+  const statusTimer = setInterval(() => void refreshStatus(), 5000);
   if (typeof statusTimer.unref === 'function') statusTimer.unref();
+  void refreshStatus();
+
+  // Greet every new socket with the current snapshot so the dashboard fills in
+  // immediately, even if the user lands on the page between system ticks or
+  // reconnects after the server was bounced.
+  const onConnection = (socket: Parameters<Parameters<AdminNamespace['on']>[1]>[0]): void => {
+    log.debug(`admin socket connected: ${socket.id} (user=${socket.data.username})`);
+    if (latestSystemTick !== null) socket.emit('system:tick', latestSystemTick);
+    socket.emit('queue:depth', mapDepth(queue.getDepth()));
+    socket.emit('ollama:status', latestOllamaStatus);
+    socket.emit('config:changed', { config: configStore.get() });
+  };
+  admin.on('connection', onConnection);
 
   return {
     stop: (): void => {
@@ -97,6 +124,7 @@ export function wireBroadcaster(deps: BroadcasterDeps): { stop: () => void } {
       queue.off('depth', onDepth);
       recorder.off('request', onRequest);
       systemPoller.off('tick', onSystem);
+      admin.off('connection', onConnection);
       unsubscribeConfig();
       clearInterval(statusTimer);
     },

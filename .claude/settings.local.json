@@ -10,7 +10,18 @@
       "Bash(npm --workspace frontend test)",
       "Bash(npm --workspace frontend run build)",
       "Bash(npm run *)",
-      "Bash(npm test *)"
+      "Bash(npm test *)",
+      "Bash(node dist/server.js)",
+      "Bash(curl -s -X POST http://127.0.0.1:11435/admin/api/setup -H 'content-type: application/json' -d '{\"username\":\"admin\",\"password\":\"smoketest123\"}' -c /tmp/cookies.txt)",
+      "Bash(curl -s \"http://127.0.0.1:11435/admin/api/metrics/system?since=0\" -b /tmp/cookies.txt)",
+      "Bash(curl -s -X POST http://127.0.0.1:11435/admin/api/auth/login -H 'content-type: application/json' -d '{\"username\":\"admin\",\"password\":\"smoketest123\"}' -c /tmp/cookies.txt)",
+      "Bash(kill %1)",
+      "Bash(taskkill //F //PID 24)",
+      "Bash(powershell -Command \"Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force\")",
+      "Bash(curl -s -X POST http://127.0.0.1:11435/admin/api/setup -H 'content-type: application/json' -d '{\"username\":\"admin\",\"password\":\"smoketest123\"}' -c /tmp/cookies.txt -i)",
+      "Bash(curl -s -X POST http://127.0.0.1:11435/admin/api/auth/login -H 'content-type: application/json' -d '{\"username\":\"admin\",\"password\":\"smoketest123\"}' -c /tmp/cookies.txt -o /dev/null)",
+      "Bash(python -c \"import sys,json; data=json.load\\(sys.stdin\\); print\\(f'samples: {len\\(data\\)}'\\); [print\\(f'cpu={d[\\\\\"cpu\\\\\"]:.1f} cpuTemp={d[\\\\\"cpuTemp\\\\\"]} gpu0={{util:{d[\\\\\"gpus\\\\\"][0][\\\\\"util\\\\\"]}, mem:{d[\\\\\"gpus\\\\\"][0][\\\\\"memUsed\\\\\"]}/{d[\\\\\"gpus\\\\\"][0][\\\\\"memTotal\\\\\"]}MB, temp:{d[\\\\\"gpus\\\\\"][0][\\\\\"temp\\\\\"]}}}' if d.get\\('gpus'\\) else f'cpu={d[\\\\\"cpu\\\\\"]} cpuTemp={d[\\\\\"cpuTemp\\\\\"]}'\\) for d in data[-3:]]\")",
+      "Bash(powershell -NoProfile -NonInteractive -File C:\\\\projects\\\\ollama-proxy\\\\probe-temp.ps1)"
     ]
   }
 }

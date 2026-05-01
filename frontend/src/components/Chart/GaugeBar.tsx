@@ -5,10 +5,12 @@ export type GaugeBarProps = {
   unit?: string;
   warnAt?: number;
   dangerAt?: number;
+  /** Short hint shown under the gauge when value is null (e.g. 'no sensor driver'). */
+  missingHint?: string;
 };
 
 export function GaugeBar(props: GaugeBarProps): JSX.Element {
-  const { label, value, max, unit = '', warnAt, dangerAt } = props;
+  const { label, value, max, unit = '', warnAt, dangerAt, missingHint } = props;
   const ratio = value !== null && max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const cls =
     dangerAt !== undefined && value !== null && value >= dangerAt
@@ -16,6 +18,7 @@ export function GaugeBar(props: GaugeBarProps): JSX.Element {
       : warnAt !== undefined && value !== null && value >= warnAt
       ? 'warn'
       : '';
+  const showHint = value === null && missingHint !== undefined;
 
   return (
     <div className="stat" style={{ minWidth: 180 }}>
@@ -26,9 +29,15 @@ export function GaugeBar(props: GaugeBarProps): JSX.Element {
           {unit}
         </span>
       </span>
-      <div className="bar" style={{ marginTop: 6 }}>
-        <div className={`bar-fill ${cls}`} style={{ width: `${ratio * 100}%` }} />
-      </div>
+      {showHint ? (
+        <span className="muted" style={{ fontSize: 11, marginTop: 6 }}>
+          {missingHint}
+        </span>
+      ) : (
+        <div className="bar" style={{ marginTop: 6 }}>
+          <div className={`bar-fill ${cls}`} style={{ width: `${ratio * 100}%` }} />
+        </div>
+      )}
     </div>
   );
 }

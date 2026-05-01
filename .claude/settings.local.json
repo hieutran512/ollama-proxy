@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm ls *)",
+      "Bash(npm --workspace backend run typecheck)",
+      "Bash(npm --workspace backend run build)",
+      "Bash(npm --workspace backend test)",
+      "Bash(npm install *)",
+      "Bash(npm --workspace frontend run typecheck)",
+      "Bash(npm --workspace frontend test)",
+      "Bash(npm --workspace frontend run build)",
+      "Bash(npm run *)",
+      "Bash(npm test *)"
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "@ollama-proxy/backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "bcrypt": "latest",
+    "better-sqlite3": "latest",
+    "cookie": "latest",
+    "cookie-signature": "latest",
+    "mime-types": "latest",
+    "nanoid": "latest",
+    "p-queue": "latest",
+    "socket.io": "latest",
+    "systeminformation": "latest",
+    "write-file-atomic": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "latest",
+    "@types/better-sqlite3": "latest",
+    "@types/cookie-signature": "latest",
+    "@types/mime-types": "latest",
+    "@types/node": "latest",
+    "@types/write-file-atomic": "latest",
+    "supertest": "latest",
+    "@types/supertest": "latest",
+    "tsx": "latest",
+    "typescript": "latest",
+    "vitest": "latest"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "ollama-proxy",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Reverse proxy + admin UI for Ollama with per-model option overrides, queue, and live metrics",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n be,fe -c blue,green \"npm:dev:be\" \"npm:dev:fe\"",
+    "dev:be": "npm --workspace backend run dev",
+    "dev:fe": "npm --workspace frontend run dev",
+    "build": "npm run build:fe && npm run build:be && npm run bundle:public",
+    "build:be": "npm --workspace backend run build",
+    "build:fe": "npm --workspace frontend run build",
+    "bundle:public": "node scripts/bundle-public.mjs",
+    "start": "node dist/server.js",
+    "test": "npm --workspaces run test --if-present",
+    "typecheck": "npm --workspaces run typecheck --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "latest"
+  }
+}

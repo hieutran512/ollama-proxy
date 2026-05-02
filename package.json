@@ -1,8 +1,35 @@
 {
-  "name": "ollama-proxy",
-  "private": true,
+  "name": "ollama-admin-proxy",
   "version": "0.1.0",
   "description": "Reverse proxy + admin UI for Ollama with per-model option overrides, queue, and live metrics",
+  "keywords": [
+    "ollama",
+    "proxy",
+    "admin",
+    "llm",
+    "reverse-proxy"
+  ],
+  "license": "MIT",
+  "author": "hieutran512 <tranhieu.it@gmail.com>",
+  "homepage": "https://github.com/hieutran512/ollama-proxy#readme",
+  "bugs": {
+    "url": "https://github.com/hieutran512/ollama-proxy/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hieutran512/ollama-proxy.git"
+  },
+  "type": "module",
+  "main": "dist/server.js",
+  "bin": {
+    "ollama-admin-proxy": "bin/ollama-admin-proxy.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -20,7 +47,21 @@
     "bundle:public": "node scripts/bundle-public.mjs",
     "start": "node dist/server.js",
     "test": "npm --workspaces run test --if-present",
-    "typecheck": "npm --workspaces run typecheck --if-present"
+    "typecheck": "npm --workspaces run typecheck --if-present",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "bcrypt": "latest",
+    "better-sqlite3": "latest",
+    "cookie": "latest",
+    "cookie-signature": "latest",
+    "mime-types": "latest",
+    "nanoid": "latest",
+    "p-queue": "latest",
+    "socket.io": "latest",
+    "systeminformation": "latest",
+    "write-file-atomic": "latest",
+    "zod": "latest"
   },
   "devDependencies": {
     "concurrently": "latest"
